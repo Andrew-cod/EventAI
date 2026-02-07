@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% block title %}{{ event.name }} - Upload Photos{% endblock %}
+
+{% block content %}
+<div class="container">
+    <!-- Public Banner -->
+    <div class="public-banner">
+        <span class="badge" style="display:inline-block; padding:0.3rem 0.8rem; background:rgba(108,99,255,0.2); color:var(--primary); border-radius:20px; font-size:0.85rem; font-weight:600; margin-bottom:0.75rem;">{{ event.event_type }}</span>
+        <h1>{{ event.name }}</h1>
+        <p>&#128205; {{ event.location }} &bull; &#128197; {{ event.date_time.strftime('%B %d, %Y') }}</p>
+        {% if event.description %}
+        <p style="margin-top:0.5rem; font-size:0.9rem;">{{ event.description }}</p>
+        {% endif %}
+        <p style="margin-top:1rem; color:var(--text-muted); font-size:0.85rem;">
+            Organized by <strong>{{ event.organizer_name }}</strong>
+        </p>
+    </div>
+
+    <!-- Upload Zone -->
+    <div class="card" style="margin-bottom:2rem;">
+        <h2 style="font-size:1.2rem;">Upload Your Photos</h2>
+        <div class="form-group">
+            <label for="uploaderName">Your Name</label>
+            <input type="text" id="uploaderName" placeholder="Enter your name" value="Guest">
+        </div>
+        <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+            <input type="file" id="fileInput" accept=".jpg,.jpeg,.png" multiple>
+            <div class="upload-icon">&#128247;</div>
+            <p><strong>Click or drag photos here</strong></p>
+            <p>JPG, PNG up to 5MB each</p>
+        </div>
+        <div id="uploadProgress" style="display:none; text-align:center; padding:1rem;">
+            <span class="spinner"></span> <span id="uploadStatus">Uploading...</span>
+        </div>
+        <div id="alerts"></div>
+    </div>
+
+    <!-- Photo Grid -->
+    <h2>Event Photos <span style="color:var(--text-muted); font-size:0.9rem; font-weight:400;">({{ photos|length }})</span></h2>
+    <div class="photo-grid" id="photoGrid">
+        {% if photos|length == 0 %}
+        <div class="empty-state" style="grid-column:1/-1;">
+            <div class="icon">&#128248;</div>
+            <h3>No photos yet</h3>
+            <p>Be the first to upload!</p>
+        </div>
+        {% endif %}
+        {% for photo in photos %}
+        <div class="photo-card" id="photo-{{ photo.id }}">
+            <img src="/static/uploads/{{ photo.filename }}" alt="{{ photo.original_name }}" loading="lazy">
+            <div class="photo-info">
+                <span class="uploader">{{ photo.get('uploader_name', 'Guest') }}</span>
+                <div class="photo-actions">
+                    <button class="like-btn" onclick="likePhoto('{{ photo.id }}', this)">
+                        &#10084; <span>{{ photo.get('likes', 0) }}</span>
+                    </button>
+                    <button class="like-btn" onclick="showComments('{{ photo.id }}')" title="Comments">
+                        &#128172; <span id="cc-{{ photo.id }}">0</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Comment Modal -->
+<div class="modal-overlay" id="commentModal">
+    <div class="modal">
+        <h3>Comments</h3>
+        <div id="commentsList" style="max-height:300px; overflow-y:auto; margin-bottom:1rem;"></div>
+        <form id="commentForm">
+            <div class="form-group">
+                <input type="text" id="commentAuthor" placeholder="Your name">
+            </div>
+            <div class="form-group">
+                <textarea id="commentText" placeholder="Write a comment..." rows="2"></textarea>
+            </div>
+            <div style="display:flex; gap:0.5rem;">
+                <button type="submit" class="btn btn-primary btn-sm">Post</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="closeCommentModal()">Close</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const shareHash = '{{ share_hash }}';
+const eventId = '{{ event.id }}';
+
+// Upload
+const uploadZone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+
+['dragenter', 'dragover'].forEach(e => uploadZone.addEventListener(e, (ev) => { ev.preventDefault(); uploadZone.classList.add('dragover'); }));
+['dragleave', 'drop'].forEach(e => uploadZone.addEventListener(e, (ev) => { ev.preventDefault(); uploadZone.classList.remove('dragover'); }));
+
+uploadZone.addEventListener('drop', (e) => {
+    const files = e.dataTransfer.files;
+    if (files.length) uploadFiles(files);
+});
+
+fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) uploadFiles(fileInput.files);
+});
+
+async function uploadFiles(files) {
+    const progress = document.getElementById('uploadProgress');
+    const status = document.getElementById('uploadStatus');
+    const name = document.getElementById('uploaderName').value || 'Guest';
+    progress.style.display = 'block';
+
+    for (let i = 0; i < files.length; i++) {
+        status.textContent = `Uploading ${i + 1} of ${files.length}...`;
+        const form = new FormData();
+        form.append('file', files[i]);
+        form.append('uploader_name', name);
+
+        try {
+            const res = await fetch(`/api/share/${shareHash}/upload`, { method: 'POST', body: form });
+            if (res.ok) {
+                const photo = await res.json();
+                addPhotoCard(photo);
+            } else {
+                const err = await res.json();
+                showAlert(document.getElementById('alerts'), `${files[i].name}: ${err.detail}`);
+            }
+        } catch (err) {
+            showAlert(document.getElementById('alerts'), `Failed to upload ${files[i].name}`);
+        }
+    }
+    progress.style.display = 'none';
+    fileInput.value = '';
+    const empty = document.querySelector('.empty-state');
+    if (empty) empty.remove();
+}
+
+function addPhotoCard(photo) {
+    const grid = document.getElementById('photoGrid');
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    card.id = `photo-${photo.id}`;
+    card.innerHTML = `
+        <img src="/static/uploads/${photo.filename}" alt="${photo.original_name}" loading="lazy">
+        <div class="photo-info">
+            <span class="uploader">${photo.uploader_name}</span>
+            <div class="photo-actions">
+                <button class="like-btn" onclick="likePhoto('${photo.id}', this)">&#10084; <span>${photo.likes}</span></button>
+                <button class="like-btn" onclick="showComments('${photo.id}')" title="Comments">&#128172; <span id="cc-${photo.id}">0</span></button>
+            </div>
+        </div>`;
+    grid.prepend(card);
+}
+
+async function likePhoto(id, btn) {
+    const res = await fetch(`/api/photos/${id}/like`, { method: 'POST' });
+    if (res.ok) {
+        const data = await res.json();
+        btn.querySelector('span').textContent = data.likes;
+    }
+}
+
+// Comments
+let currentPhotoId = null;
+
+async function showComments(photoId) {
+    currentPhotoId = photoId;
+    document.getElementById('commentModal').classList.add('active');
+    document.getElementById('commentAuthor').value = document.getElementById('uploaderName').value || '';
+    await loadComments(photoId);
+}
+
+function closeCommentModal() {
+    document.getElementById('commentModal').classList.remove('active');
+    currentPhotoId = null;
+}
+
+async function loadComments(photoId) {
+    const list = document.getElementById('commentsList');
+    list.innerHTML = '<span class="spinner"></span>';
+    const res = await fetch(`/api/photos/${photoId}/comments`);
+    const comments = await res.json();
+    const countEl = document.getElementById(`cc-${photoId}`);
+    if (countEl) countEl.textContent = comments.length;
+
+    if (comments.length === 0) {
+        list.innerHTML = '<p style="color:var(--text-muted); font-size:0.85rem;">No comments yet.</p>';
+        return;
+    }
+    list.innerHTML = comments.map(c => `
+        <div class="comment">
+            <span class="author">${escHtml(c.author_name)}</span>
+            <span class="text"> ${escHtml(c.text)}</span>
+        </div>
+    `).join('');
+}
+
+document.getElementById('commentForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentPhotoId) return;
+    const text = document.getElementById('commentText').value.trim();
+    if (!text) return;
+    const author = document.getElementById('commentAuthor').value.trim() || 'Guest';
+
+    await fetch(`/api/photos/${currentPhotoId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, author_name: author })
+    });
+    document.getElementById('commentText').value = '';
+    await loadComments(currentPhotoId);
+});
+
+document.getElementById('commentModal').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeCommentModal();
+});
+
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+// Load comment counts
+async function loadCommentCounts() {
+    const photos = document.querySelectorAll('.photo-card');
+    for (const card of photos) {
+        const id = card.id.replace('photo-', '');
+        try {
+            const res = await fetch(`/api/photos/${id}/comments`);
+            const comments = await res.json();
+            const el = document.getElementById(`cc-${id}`);
+            if (el) el.textContent = comments.length;
+        } catch(e) {}
+    }
+}
+loadCommentCounts();
+</script>
+{% endblock %}

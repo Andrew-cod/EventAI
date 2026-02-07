@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit" if event else "Create" }} Event - EventAI{% endblock %}
+
+{% block content %}
+<div class="container-sm">
+    <div class="card">
+        <h2>{{ "Edit" if event else "Create New" }} Event</h2>
+        <div id="alerts"></div>
+        <form id="eventForm">
+            <div class="form-group">
+                <label for="name">Event Name</label>
+                <input type="text" id="name" required placeholder="My Amazing Event"
+                       value="{{ event.name if event else '' }}">
+            </div>
+            <div class="form-group">
+                <label for="event_type">Event Type</label>
+                <select id="event_type" required>
+                    {% set types = ['Wedding', 'Birthday', 'Baptism', 'Corporate', 'Concert', 'Conference', 'Party', 'Other'] %}
+                    {% for t in types %}
+                    <option value="{{ t }}" {{ 'selected' if event and event.event_type == t else '' }}>{{ t }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="date_time">Date & Time</label>
+                <input type="datetime-local" id="date_time" required
+                       value="{{ event.date_time.strftime('%Y-%m-%dT%H:%M') if event else '' }}">
+            </div>
+            <div class="form-group">
+                <label for="location">Location</label>
+                <input type="text" id="location" required placeholder="Event venue or address"
+                       value="{{ event.location if event else '' }}">
+            </div>
+            <div class="form-group">
+                <label for="description">Description (optional)</label>
+                <textarea id="description" placeholder="Describe your event...">{{ event.description if event and event.description else '' }}</textarea>
+            </div>
+            <div style="display:flex; gap:0.75rem;">
+                <button type="submit" class="btn btn-primary" id="submitBtn" style="flex:1;">
+                    {{ "Update" if event else "Create" }} Event
+                </button>
+                <a href="/dashboard" class="btn btn-outline">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const isEdit = {{ 'true' if event else 'false' }};
+const eventId = '{{ event.id if event else "" }}';
+
+document.getElementById('eventForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Saving...';
+
+    const body = {
+        name: document.getElementById('name').value,
+        event_type: document.getElementById('event_type').value,
+        date_time: new Date(document.getElementById('date_time').value).toISOString(),
+        location: document.getElementById('location').value,
+        description: document.getElementById('description').value || null
+    };
+
+    try {
+        const url = isEdit ? `/api/events/${eventId}` : '/api/events/';
+        const method = isEdit ? 'PUT' : 'POST';
+        const res = await api(url, { method, body: JSON.stringify(body) });
+        const data = await res.json();
+
+        if (res.ok) {
+            window.location.href = `/events/${data.id}/view`;
+        } else {
+            showAlert(document.getElementById('alerts'), data.detail || 'Failed to save event');
+        }
+    } catch (err) {
+        showAlert(document.getElementById('alerts'), 'Network error');
+    }
+    btn.disabled = false;
+    btn.textContent = isEdit ? 'Update Event' : 'Create Event';
+});
+</script>
+{% endblock %}

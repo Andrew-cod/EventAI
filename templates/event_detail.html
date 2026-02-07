@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}{{ event.name }} - EventAI{% endblock %}
+
+{% block content %}
+<div class="container">
+    <!-- Event Header -->
+    <div class="event-header">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem;">
+            <div>
+                <span class="badge" style="display:inline-block; padding:0.2rem 0.6rem; background:rgba(108,99,255,0.2); color:var(--primary); border-radius:20px; font-size:0.75rem; font-weight:600; margin-bottom:0.5rem;">{{ event.event_type }}</span>
+                <h1>{{ event.name }}</h1>
+                <div class="event-meta">
+                    <span>&#128197; {{ event.date_time.strftime('%B %d, %Y at %I:%M %p') }}</span>
+                    <span>&#128205; {{ event.location }}</span>
+                    <span>&#128247; {{ photos|length }} photo{{ 's' if photos|length != 1 else '' }}</span>
+                </div>
+                {% if event.description %}
+                <p style="color:var(--text-muted); margin-top:0.75rem;">{{ event.description }}</p>
+                {% endif %}
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                <a href="/events/{{ event.id }}/edit" class="btn btn-outline btn-sm">Edit</a>
+                <button onclick="showShareModal()" class="btn btn-primary btn-sm">Share Link</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Share Modal -->
+    <div class="modal-overlay" id="shareModal">
+        <div class="modal">
+            <h3>Share This Event</h3>
+            <p style="color:var(--text-muted); font-size:0.9rem; margin-bottom:1rem;">
+                Anyone with this link can upload photos to your event.
+            </p>
+            <div class="share-box">
+                <input type="text" id="shareUrl" readonly value="">
+                <button class="btn btn-primary btn-sm" onclick="copyShareLink()">Copy</button>
+            </div>
+            <button class="btn btn-outline btn-block" onclick="closeShareModal()" style="margin-top:1rem;">Close</button>
+        </div>
+    </div>
+
+    <!-- Upload Zone -->
+    <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+        <input type="file" id="fileInput" accept=".jpg,.jpeg,.png" multiple>
+        <div class="upload-icon">&#128247;</div>
+        <p><strong>Click or drag photos here</strong></p>
+        <p>JPG, PNG up to 5MB each</p>
+    </div>
+    <div id="uploadProgress" style="display:none; text-align:center; padding:1rem;">
+        <span class="spinner"></span> <span id="uploadStatus">Uploading...</span>
+    </div>
+
+    <div id="alerts"></div>
+
+    <!-- Photo Grid -->
+    <h2 style="margin-top:2rem; margin-bottom:0.5rem;">Photos</h2>
+    <div class="photo-grid" id="photoGrid">
+        {% if photos|length == 0 %}
+        <div class="empty-state" style="grid-column: 1/-1;">
+            <div class="icon">&#128248;</div>
+            <h3>No photos yet</h3>
+            <p>Upload photos or share the link with guests!</p>
+        </div>
+        {% endif %}
+        {% for photo in photos %}
+        <div class="photo-card" id="photo-{{ photo.id }}">
+            <img src="/static/uploads/{{ photo.filename }}" alt="{{ photo.original_name }}" loading="lazy">
+            <div class="photo-info">
+                <span class="uploader">{{ photo.get('uploader_name', 'Guest') }}</span>
+                <div class="photo-actions">
+                    <button class="like-btn" onclick="likePhoto('{{ photo.id }}', this)">
+                        &#10084; <span>{{ photo.get('likes', 0) }}</span>
+                    </button>
+                    <button class="delete-btn" onclick="deletePhoto('{{ photo.id }}')" title="Delete">&#128465;</button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Comment Modal -->
+<div class="modal-overlay" id="commentModal">
+    <div class="modal">
+        <h3>Comments</h3>
+        <div id="commentsList"></div>
+        <form id="commentForm" style="margin-top:1rem;">
+            <div class="form-group">
+                <input type="text" id="commentAuthor" placeholder="Your name" value="">
+            </div>
+            <div class="form-group">
+                <textarea id="commentText" placeholder="Write a comment..." rows="2"></textarea>
+            </div>
+            <div style="display:flex; gap:0.5rem;">
+                <button type="submit" class="btn btn-primary btn-sm">Post</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="closeCommentModal()">Close</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const eventId = '{{ event.id }}';
+const shareHash = '{{ event.share_hash }}';
+
+// Share modal
+function showShareModal() {
+    const url = window.location.origin + '/share/' + shareHash;
+    document.getElementById('shareUrl').value = url;
+    document.getElementById('shareModal').classList.add('active');
+}
+function closeShareModal() { document.getElementById('shareModal').classList.remove('active'); }
+function copyShareLink() {
+    const input = document.getElementById('shareUrl');
+    input.select();
+    navigator.clipboard.writeText(input.value);
+    showAlert(document.getElementById('alerts'), 'Link copied!', 'success');
+    closeShareModal();
+}
+
+// Upload
+const uploadZone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+
+['dragenter', 'dragover'].forEach(e => uploadZone.addEventListener(e, (ev) => { ev.preventDefault(); uploadZone.classList.add('dragover'); }));
+['dragleave', 'drop'].forEach(e => uploadZone.addEventListener(e, (ev) => { ev.preventDefault(); uploadZone.classList.remove('dragover'); }));
+
+uploadZone.addEventListener('drop', (e) => {
+    const files = e.dataTransfer.files;
+    if (files.length) uploadFiles(files);
+});
+
+fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) uploadFiles(fileInput.files);
+});
+
+async function uploadFiles(files) {
+    const progress = document.getElementById('uploadProgress');
+    const status = document.getElementById('uploadStatus');
+    progress.style.display = 'block';
+
+    for (let i = 0; i < files.length; i++) {
+        status.textContent = `Uploading ${i + 1} of ${files.length}...`;
+        const form = new FormData();
+        form.append('file', files[i]);
+
+        try {
+            const res = await api(`/api/events/${eventId}/upload`, { method: 'POST', body: form });
+            if (res && res.ok) {
+                const photo = await res.json();
+                addPhotoCard(photo);
+            } else {
+                const err = await res.json();
+                showAlert(document.getElementById('alerts'), `${files[i].name}: ${err.detail}`);
+            }
+        } catch (err) {
+            showAlert(document.getElementById('alerts'), `Failed to upload ${files[i].name}`);
+        }
+    }
+    progress.style.display = 'none';
+    fileInput.value = '';
+    // Remove empty state if present
+    const empty = document.querySelector('.empty-state');
+    if (empty) empty.remove();
+}
+
+function addPhotoCard(photo) {
+    const grid = document.getElementById('photoGrid');
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    card.id = `photo-${photo.id}`;
+    card.innerHTML = `
+        <img src="/static/uploads/${photo.filename}" alt="${photo.original_name}" loading="lazy">
+        <div class="photo-info">
+            <span class="uploader">${photo.uploader_name}</span>
+            <div class="photo-actions">
+                <button class="like-btn" onclick="likePhoto('${photo.id}', this)">&#10084; <span>${photo.likes}</span></button>
+                <button class="delete-btn" onclick="deletePhoto('${photo.id}')" title="Delete">&#128465;</button>
+            </div>
+        </div>`;
+    grid.prepend(card);
+}
+
+async function deletePhoto(id) {
+    if (!confirm('Delete this photo?')) return;
+    const res = await api(`/api/photos/${id}`, { method: 'DELETE' });
+    if (res && res.ok) {
+        document.getElementById(`photo-${id}`).remove();
+    }
+}
+
+async function likePhoto(id, btn) {
+    const res = await api(`/api/photos/${id}/like`, { method: 'POST' });
+    if (res && res.ok) {
+        const data = await res.json();
+        btn.querySelector('span').textContent = data.likes;
+    }
+}
+
+// Click outside modal to close
+document.getElementById('shareModal').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeShareModal();
+});
+</script>
+{% endblock %}

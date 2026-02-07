@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Login - EventAI{% endblock %}
+
+{% block content %}
+<div class="container-sm">
+    <div class="card">
+        <h2>Welcome Back</h2>
+        {% if error %}
+        <div class="alert alert-error">{{ error }}</div>
+        {% endif %}
+        <div id="alerts"></div>
+        <form id="loginForm">
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" required placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required placeholder="Your password">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Login</button>
+        </form>
+        <p style="text-align:center; margin-top:1rem; color:var(--text-muted); font-size:0.9rem;">
+            Don't have an account? <a href="/register">Register here</a>
+        </p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Logging in...';
+
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+
+    try {
+        const res = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            setToken(data.access_token);
+            window.location.href = '/dashboard';
+        } else {
+            showAlert(document.getElementById('alerts'), data.detail || 'Login failed');
+        }
+    } catch (err) {
+        showAlert(document.getElementById('alerts'), 'Network error');
+    }
+    btn.disabled = false;
+    btn.textContent = 'Login';
+});
+</script>
+{% endblock %}

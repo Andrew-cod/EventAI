@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Register - EventAI{% endblock %}
+
+{% block content %}
+<div class="container-sm">
+    <div class="card">
+        <h2>Create Account</h2>
+        <div id="alerts"></div>
+        <form id="registerForm">
+            <div class="form-group">
+                <label for="name">Full Name</label>
+                <input type="text" id="name" required placeholder="John Doe" minlength="2">
+            </div>
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" required placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" required placeholder="Min 6 characters" minlength="6">
+            </div>
+            <div class="form-group">
+                <label for="password2">Confirm Password</label>
+                <input type="password" id="password2" required placeholder="Repeat password">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Create Account</button>
+        </form>
+        <p style="text-align:center; margin-top:1rem; color:var(--text-muted); font-size:0.9rem;">
+            Already have an account? <a href="/login">Login here</a>
+        </p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const alerts = document.getElementById('alerts');
+    const btn = document.getElementById('submitBtn');
+    const password = document.getElementById('password').value;
+    const password2 = document.getElementById('password2').value;
+
+    if (password !== password2) {
+        showAlert(alerts, 'Passwords do not match');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Creating...';
+
+    try {
+        const res = await fetch('/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: document.getElementById('name').value,
+                email: document.getElementById('email').value,
+                password
+            })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            // Auto-login after register
+            const loginRes = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    email: document.getElementById('email').value,
+                    password
+                })
+            });
+            const loginData = await loginRes.json();
+            if (loginRes.ok) {
+                setToken(loginData.access_token);
+                window.location.href = '/dashboard';
+            } else {
+                window.location.href = '/login';
+            }
+        } else {
+            showAlert(alerts, data.detail || 'Registration failed');
+        }
+    } catch (err) {
+        showAlert(alerts, 'Network error');
+    }
+    btn.disabled = false;
+    btn.textContent = 'Create Account';
+});
+</script>
+{% endblock %}

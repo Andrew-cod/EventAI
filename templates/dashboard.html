@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - EventAI{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="page-header">
+        <h1>My Events</h1>
+        <a href="/events/new" class="btn btn-primary">+ New Event</a>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-error">{{ error }}</div>
+    {% endif %}
+
+    <div id="alerts"></div>
+    <div id="eventsContainer">
+        <div style="text-align:center; padding:3rem;">
+            <span class="spinner"></span>
+            <p style="color:var(--text-muted); margin-top:1rem;">Loading events...</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadEvents() {
+    const container = document.getElementById('eventsContainer');
+    try {
+        const res = await api('/api/events/');
+        if (!res || !res.ok) return;
+        const events = await res.json();
+
+        if (events.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <div class="icon">&#127881;</div>
+                    <h3>No events yet</h3>
+                    <p>Create your first event to get started!</p>
+                    <a href="/events/new" class="btn btn-primary" style="margin-top:1rem;">+ Create Event</a>
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = '<div class="events-grid">' + events.map(ev => `
+            <div class="event-card">
+                <span class="badge">${ev.event_type}</span>
+                <h3>${escHtml(ev.name)}</h3>
+                <div class="meta">
+                    <span>&#128197; ${formatDate(ev.date_time)}</span>
+                    <span>&#128205; ${escHtml(ev.location)}</span>
+                    <span>&#128247; ${ev.photo_count} photo${ev.photo_count !== 1 ? 's' : ''}</span>
+                </div>
+                <div class="actions">
+                    <a href="/events/${ev.id}/view" class="btn btn-primary btn-sm">View</a>
+                    <a href="/events/${ev.id}/edit" class="btn btn-outline btn-sm">Edit</a>
+                    <button onclick="deleteEvent('${ev.id}')" class="btn btn-danger btn-sm">Delete</button>
+                </div>
+            </div>
+        `).join('') + '</div>';
+    } catch (err) {
+        container.innerHTML = '<div class="alert alert-error">Failed to load events</div>';
+    }
+}
+
+async function deleteEvent(id) {
+    if (!confirm('Delete this event and all its photos?')) return;
+    const res = await api(`/api/events/${id}`, { method: 'DELETE' });
+    if (res && res.ok) loadEvents();
+    else showAlert(document.getElementById('alerts'), 'Failed to delete event');
+}
+
+function escHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+}
+
+loadEvents();
+</script>
+{% endblock %}
